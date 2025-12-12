@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Portal Wabcom — Cliente / Admin</title>
+<style>
+  :root{--bg:#f0f2f5;--card:#fff;--accent:#2468c6}
+  body{font-family:Inter,Arial,Helvetica,sans-serif;background:var(--bg);margin:0;padding:20px;display:flex;justify-content:center}
+  .card{width:360px;background:var(--card);border-radius:10px;padding:18px;box-shadow:0 6px 20px rgba(20,30,50,.07)}
+  h2{margin:0 0 8px 0;font-size:18px}
+  input[type="text"], textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #d0d5da;border-radius:6px;font-size:14px}
+  button{width:100%;padding:10px;margin-top:10px;border-radius:6px;border:0;background:var(--accent);color:white;font-weight:600;cursor:pointer}
+  .muted{color:#666;font-size:13px;margin-top:8px}
+  .small{font-size:13px}
+  .hidden{display:none}
+  .menu{list-style:none;padding:0;margin:10px 0 0 0;border-radius:8px;border:1px solid #e6e9ee;background:var(--card);overflow:hidden}
+  .menu li{padding:12px;border-bottom:1px solid #f1f3f6;display:flex;justify-content:space-between;align-items:center}
+  .menu li a{color:#222;text-decoration:none;font-weight:600}
+  .item span{cursor:pointer}
+  .submenu{display:none;list-style:none;padding-left:12px;background:#fbfdff}
+  .item.open > .submenu{display:block}
+  .submenu li{padding:8px 12px;border-bottom:1px solid #f6f7f9}
+  .submenu a{font-weight:500;text-decoration:none;color:#222}
+  .admin-block{margin-top:10px;border-radius:8px;padding:10px;border:1px dashed #d7dee9;background:#fbfeff}
+  .row{display:flex;gap:8px}
+  .row > *{flex:1}
+  .info{font-size:13px;color:#444;margin-top:8px}
+  .link-small{font-size:13px;color:var(--accent);text-decoration:underline;cursor:pointer}
+  footer{margin-top:10px;text-align:center;font-size:12px;color:#888}
+</style>
+</head>
+<body>
+
+<div class="card" id="mainCard">
+  <!-- LOGIN -->
+  <div id="loginView">
+    <h2>Ingresá tu DNI</h2>
+    <input id="inputCodigo" type="text" placeholder="DNI (o código admin)" />
+    <button id="btnIngresar">Ingresar</button>
+    <p class="muted">Si sos administrador ingresá el código especial.</p>
+    <p id="loginError" class="muted" style="color:#b00020;display:none">DNI no encontrado</p>
+  </div>
+
+  <!-- ADMIN PANEL -->
+  <div id="adminView" class="hidden">
+    <h2>Panel Administrador</h2>
+    <div class="admin-block">
+      <div class="small muted">Código admin: <b>Wabcom@Admin252578</b></div>
+      <div class="info">URL actual (Google Sheets publicada como CSV):</div>
+      <input id="csvUrl" type="text" placeholder="https://docs.google.com/spreadsheets/d/ID/pub?output=csv" />
+      <div style="margin-top:8px" class="row">
+        <button id="btnSaveUrl">Guardar URL</button>
+        <button id="btnFetch">Traer lista</button>
+      </div>
+
+      <div class="info">O pegar una lista manual CSV (dni,nombre por fila). Esta lista local reemplaza temporalmente la sheet.</div>
+      <textarea id="overrideArea" rows="6" placeholder="12345678,Juan Perez&#10;23456789,Ana Gomez"></textarea>
+      <div style="margin-top:8px" class="row">
+        <button id="btnSaveOverride">Guardar lista</button>
+        <button id="btnClearOverride">Borrar override</button>
+      </div>
+
+      <div id="adminStats" class="info"></div>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <button id="btnBack">Volver</button>
+        <button id="btnLogout" style="background:#999">Cerrar sesión</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIENT VIEW -->
+  <div id="clientView" class="hidden">
+    <div id="saludo" style="font-size:16px;font-weight:700;margin-bottom:8px"></div>
+
+    <ul class="menu" id="menu">
+      <li><a href="https://wa.me/1111111111" target="_blank">Avisos Importantes</a></li>
+
+      <li class="item">
+        <span>Precios ▾</span>
+        <ul class="submenu">
+          <li><a href="https://wa.me/1111111111?text=Precios+Fibra" target="_blank">Fibra Óptica</a></li>
+          <li><a href="https://wa.me/1111111111?text=Precios+Antena" target="_blank">Antena</a></li>
+        </ul>
+      </li>
+
+      <li class="item">
+        <span>Informes Técnicos ▾</span>
+        <ul class="submenu">
+          <li><a href="https://wa.me/1111111111?text=Consulta+T%C3%A9cnica" target="_blank">Enviar Consulta</a></li>
+          <li><a href="https://wa.me/1111111111?text=Reportar+Problema" target="_blank">Reportar Problema</a></li>
+        </ul>
+      </li>
+
+    </ul>
+
+    <div style="margin-top:12px">
+      <button id="btnSalir" style="background:#777">Salir</button>
+    </div>
+  </div>
+
+  <footer>
+    <span class="muted">Wabcom • Portal offline | Lista desde Google Sheets (CSV)</span>
+  </footer>
+</div>
+
+<script>
+/* ------------- CONFIG ------------- */
+const ADMIN_CODE = "Wabcom@Admin252578"; // <-- tu código admin
+const STORAGE_URL_KEY = "wabcom_clientes_csv_url";
+const STORAGE_OVERRIDE_KEY = "wabcom_clientes_override_csv";
+
+/* ------------- ESTADO ------------- */
+let clientes = {}; // dni -> nombre
+
+/* ------------ util normalizar dni ------------- */
+function normalizeDni(s){
+  return String(s||"").replace(/[\.\s]/g,"").trim();
+}
+
+/* ------------ parse CSV (maneja comillas básicas) ------------- */
+function parseCSV(text){
+  // Retorna array de arrays (filas)
+  const rows = [];
+  let cur = "", inQuotes = false, row = [];
+  for (let i=0;i<text.length;i++){
+    const ch = text[i];
+    const nxt = text[i+1];
+    if (ch === '"') {
+      if(inQuotes && nxt === '"'){ cur += '"'; i++; continue; } // doble comilla -> comilla literal
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes && (ch === "\n" || ch === "\r")) {
+      // manejar \r\n
+      if (ch === "\r" && nxt === "\n") { i++; }
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = "";
+      continue;
+    }
+    if (!inQuotes && ch === ",") {
+      row.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  // fin
+  if (cur !== "" || row.length > 0) {
+    row.push(cur);
+    rows.push(row);
+  }
+  // eliminar filas vacías
+  return rows.filter(r => !(r.length === 1 && r[0].trim() === ""));
+}
+
+/* ------------ cargar desde CSV text ------------- */
+function clientesFromCsvText(text){
+  const rows = parseCSV(text);
+  const map = {};
+  if (rows.length === 0) return map;
+  // Supone encabezado dni,nombre ó sin encabezado -> detectamos
+  let start = 0;
+  const first = rows[0].map(c => (c||"").toLowerCase());
+  if (first[0].includes("dni") || first[1] && first[1].includes("nombre")) start = 1;
+  for (let i = start; i < rows.length; i++){
+    const r = rows[i];
+    if (!r || r.length === 0) continue;
+    const dni = normalizeDni(r[0] || "");
+    const nombre = (r[1] || "").trim();
+    if (dni) map[dni] = nombre || "Cliente";
+  }
+  return map;
+}
+
+/* ------------ cargar clientes: intenta override luego sheet URL ------------- */
+async function cargarClientes(){
+  clientes = {};
+  // intentar override
+  const override = localStorage.getItem(STORAGE_OVERRIDE_KEY);
+  if (override && override.trim().length > 0){
+    clientes = clientesFromCsvText(override);
+    return clientes;
+  }
+  // intentar URL
+  const url = localStorage.getItem(STORAGE_URL_KEY);
+  if (!url) return clientes;
+  try {
+    const res = await fetch(url, {cache: "no-store"});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const txt = await res.text();
+    clientes = clientesFromCsvText(txt);
+    return clientes;
+  } catch (e) {
+    console.warn("No se pudo cargar CSV:", e);
+    return clientes;
+  }
+}
+
+/* ------------ UI helpers ------------- */
+function show(id){ document.getElementById("loginView").classList.add("hidden"); document.getElementById("adminView").classList.add("hidden"); document.getElementById("clientView").classList.add("hidden"); document.getElementById(id).classList.remove("hidden"); }
+function setLoginError(msg){ const el = document.getElementById("loginError"); if(!msg){ el.style.display="none"; el.innerText=""; } else { el.style.display="block"; el.innerText = msg; } }
+
+/* ------------ evento ingresar ------------- */
+document.getElementById("btnIngresar").addEventListener("click", async ()=>{
+  const code = document.getElementById("inputCodigo").value.trim();
+  if (!code) { setLoginError("Ingresá DNI o código"); return; }
+  // admin?
+  if (code === ADMIN_CODE) {
+    // mostrar admin y cargar valores
+    document.getElementById("csvUrl").value = localStorage.getItem(STORAGE_URL_KEY) || "";
+    document.getElementById("overrideArea").value = localStorage.getItem(STORAGE_OVERRIDE_KEY) || "";
+    await updateAdminStats();
+    show("adminView");
+    return;
+  }
+  // cliente
+  setLoginError(null);
+  // cargar clientes (override o sheet)
+  await cargarClientes();
+  const dni = normalizeDni(code);
+  if (clientes[dni]) {
+    document.getElementById("saludo").innerText = "Hola " + clientes[dni];
+    show("clientView");
+    // inicializar comportamiento de menú (toggle)
+    document.querySelectorAll(".item > span").forEach(s => s.onclick = ()=> s.parentElement.classList.toggle("open"));
+  } else {
+    setLoginError("DNI no encontrado");
+  }
+});
+
+/* ------------ admin acciones ------------- */
+document.getElementById("btnSaveUrl").addEventListener("click", ()=>{
+  const url = document.getElementById("csvUrl").value.trim();
+  if (!url) { alert("Pegá la URL del CSV pública"); return; }
+  localStorage.setItem(STORAGE_URL_KEY, url);
+  alert("URL guardada en este navegador");
+});
+
+document.getElementById("btnFetch").addEventListener("click", async ()=>{
+  const url = document.getElementById("csvUrl").value.trim() || localStorage.getItem(STORAGE_URL_KEY);
+  if (!url){ alert("No hay URL definida"); return; }
+  try {
+    const res = await fetch(url, {cache:"no-store"});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const txt = await res.text();
+    // mostrar en area override para revisar
+    document.getElementById("overrideArea").value = txt;
+    localStorage.setItem(STORAGE_OVERRIDE_KEY, txt);
+    await updateAdminStats();
+    alert("Lista traída y guardada en override local (en este navegador).");
+  } catch (e) {
+    alert("Error al traer CSV: " + e.message);
+  }
+});
+
+document.getElementById("btnSaveOverride").addEventListener("click", async ()=>{
+  const txt = document.getElementById("overrideArea").value.trim();
+  if (!txt){ alert("Pegá la lista CSV (dni,nombre por línea) o usa Fetch"); return; }
+  localStorage.setItem(STORAGE_OVERRIDE_KEY, txt);
+  await updateAdminStats();
+  alert("Lista guardada en este navegador como override.");
+});
+
+document.getElementById("btnClearOverride").addEventListener("click", async ()=>{
+  if (!confirm("Borrar la lista override local (esto hará que se use la URL si existe)?")) return;
+  localStorage.removeItem(STORAGE_OVERRIDE_KEY);
+  document.getElementById("overrideArea").value = "";
+  await updateAdminStats();
+  alert("Override borrado.");
+});
+
+document.getElementById("btnBack").addEventListener("click", ()=>{
+  show("loginView");
+  document.getElementById("inputCodigo").value = "";
+  setLoginError(null);
+});
+
+document.getElementById("btnLogout").addEventListener("click", ()=>{
+  // limpia todo en este navegador
+  if (!confirm("Cerrar sesión admin y borrar URL + override local?")) return;
+  localStorage.removeItem(STORAGE_URL_KEY);
+  localStorage.removeItem(STORAGE_OVERRIDE_KEY);
+  document.getElementById("csvUrl").value = "";
+  document.getElementById("overrideArea").value = "";
+  updateAdminStats();
+  show("loginView");
+});
+
+/* salir cliente */
+document.getElementById("btnSalir").addEventListener("click", ()=>{
+  document.getElementById("inputCodigo").value = "";
+  show("loginView");
+});
+
+/* ------------ stats admin ------------- */
+async function updateAdminStats(){
+  // cargar clientes (override si existe, otherwise URL)
+  await cargarClientes();
+  const count = Object.keys(clientes).length;
+  const el = document.getElementById("adminStats");
+  el.innerHTML = `<b>Clientes cargados:</b> ${count} &nbsp; • &nbsp; <span class="link-small" onclick="previewClientes()">Ver lista (preview)</span>`;
+}
+
+/* preview clientes */
+window.previewClientes = function(){
+  let html = "";
+  const keys = Object.keys(clientes);
+  if (keys.length === 0) { alert("No hay clientes cargados"); return; }
+  html = keys.slice(0,500).map(d=> d + " — " + clientes[d]).join("\n");
+  // mostrar en prompt grande (por simplicidad usamos prompt-like)
+  const w = window.open("", "_blank", "width=600,height=600");
+  w.document.title = "Preview clientes";
+  const pre = w.document.createElement("pre");
+  pre.style.fontFamily = "monospace";
+  pre.style.padding = "12px";
+  pre.textContent = html;
+  w.document.body.appendChild(pre);
+};
+
+/* ------------ iniciador ------------- */
+(async function init(){
+  // mostrar login
+  show("loginView");
+  // precargar url y override en campos si admin lo abre
+  document.getElementById("csvUrl").value = localStorage.getItem(STORAGE_URL_KEY) || "";
+  document.getElementById("overrideArea").value = localStorage.getItem(STORAGE_OVERRIDE_KEY) || "";
+  // bind enter key
+  document.getElementById("inputCodigo").addEventListener("keyup", (e)=> { if (e.key === "Enter") document.getElementById("btnIngresar").click(); });
+})();
+</script>
+
+</body>
+</html>
